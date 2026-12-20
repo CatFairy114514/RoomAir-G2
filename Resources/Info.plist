@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>室内空气</string>
+  <key>CFBundleDisplayName</key><string>室内空气</string>
+  <key>CFBundleIdentifier</key><string>local.roomair.g2</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>12</string>
+  <key>CFBundleShortVersionString</key><string>0.2.1</string>
+  <key>CFBundleExecutable</key><string>RoomAir</string>
+  <key>CFBundleIconFile</key><string>RoomAir</string>
+  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>NSLocalNetworkUsageDescription</key><string>经你确认后，仅访问你指定的大金空气传感器以读取室内空气数据。</string>
+</dict>
+</plist>

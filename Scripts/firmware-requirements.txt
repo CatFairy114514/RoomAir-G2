@@ -1,0 +1,6 @@
+platformio==6.2.0
+certifi==2026.11.20
+pyserial==3.5
+intelhex==2.3.0
+zopfli==0.2.3.post1
+tinycss2==1.4.0
