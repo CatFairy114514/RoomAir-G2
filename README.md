@@ -2,9 +2,13 @@
 
 在 Mac 菜单栏查看大金二代空气传感器的实时读数，打开主窗口回看房间里的空气变化。连接家庭局域网即可使用。需要在 Mac 休眠或外出时继续记录，可选择让传感器每分钟向自己的 Cloudflare 账户上报一次。
 
-**[下载 RoomAir G2 0.2.1](https://github.com/CatFairy114514/RoomAir-G2/releases/download/v0.2.1/RoomAir-G2-0.2.1.zip)** · [SHA-256 校验清单](https://github.com/CatFairy114514/RoomAir-G2/releases/download/v0.2.1/SHA256SUMS) · [安装指南](INSTALL.md) · [云端配置](CloudAir/SETUP.md)
+**[下载 RoomAir G2 0.3.0](https://github.com/CatFairy114514/RoomAir-G2/releases/download/v0.3.0/RoomAir-G2-0.3.0.zip)** · [SHA-256 校验清单](https://github.com/CatFairy114514/RoomAir-G2/releases/download/v0.3.0/SHA256SUMS) · [安装指南](INSTALL.md) · [云端配置](CloudAir/SETUP.md)
 
 适用于 **macOS 14 及以上**，支持 Apple 芯片和 Intel。随附的无线安装镜像仅供机身铭牌为 **BRY88AB151K** 的 G2 使用。项目由社区维护，与设备厂商无隶属关系。
+
+## 已经在用 0.2.1
+
+只升级 Mac 应用即可查看云端健康，原配对和历史沿用。要让 G2 在长时间运行后继续上报并批量补发，请先[更新已有的接收端](CloudAir/SETUP.md#upgrade)，再[核对设备版本和更新条件](INSTALL.md#openiot)。只使用本地读数时无需配置云端或刷机。
 
 ## 第一次使用
 
@@ -25,6 +29,12 @@
 - 外观可跟随系统，或固定为浅色、深色。动效和动态背景可分别关闭。
 - 关闭主窗口后，菜单栏仍可记录。可选登录启动。
 
+## 自动上云和健康检查
+
+配好云端后，G2 每分钟采一条，正常时立即上报，积压时一次最多补发 10 条。暂时连不上或没有拿到回执时，设备会保留样本，自动重试和补发。Mac 可以关机，也无需点击确认或开启通知。设备断电会失去仍在内存里的待发样本。
+
+点击菜单栏中的云端状态或在主窗口按 `⌘U`，可对照直连读取、设备确认、云端采样和本机下载的时间。「刷新状态」只读，不改配对和历史下载进度。普通排队、补发和恢复不会打扰你。待发达到 45/60、持续停采、设备受保护或凭据被拒等异常才会提醒。详见[健康检查与异常提醒](CloudAir/SETUP.md#health)。
+
 ## 记录如何保存
 
 | 条件 | 记录方式 |
@@ -38,6 +48,6 @@
 
 ## 开发与许可
 
-[从源码构建](BUILD.md) · [对应版本源码](https://github.com/CatFairy114514/RoomAir-G2/tree/v0.2.1) · [固件基线与第三方许可](THIRD_PARTY.md)
+[从源码构建](BUILD.md) · [对应版本源码](https://github.com/CatFairy114514/RoomAir-G2/tree/v0.3.0) · [固件基线与第三方许可](THIRD_PARTY.md)
 
 本项目代码按 [GPL-3.0](LICENSE) 开源。G2 固件基于 [phicomm-io 的 OpenIoT 固件](https://github.com/phicomm-io/iotcloud-community-firmware/tree/8778fd38aedb47e7e524261c806d0dd0097afdbf)。第三方组件保留原许可和版权声明。

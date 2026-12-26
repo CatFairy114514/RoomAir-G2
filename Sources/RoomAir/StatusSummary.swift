@@ -7,6 +7,7 @@ struct StatusSummary: View {
   @ObservedObject var model: DashboardModel
   var open: (Metric?) -> Void
   var quit: () -> Void
+  var health: () -> Void = {}
   @LocalState private var reader = HistoryReader()
   @LocalState private var history: PlotSeries?
   @LocalState private var historyDevice: String?
@@ -37,6 +38,10 @@ struct StatusSummary: View {
             reading(metric, model.tile(for: metric, at: frame.date))
           }
         }
+      }
+      if model.deviceID != nil && model.health.cloudIssue != .unconfigured {
+        HealthSummary(model: model, open: health)
+          .padding(.horizontal, 12).padding(.top, 8)
       }
       Divider().padding(.horizontal, 18).padding(.top, 9)
       HStack(spacing: 10) {

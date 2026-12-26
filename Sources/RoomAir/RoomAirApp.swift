@@ -3,6 +3,7 @@ import AirPrivacy
 import AppKit
 import Combine
 import SwiftUI
+import UserNotifications
 
 extension Notification.Name {
   static let airHistoryAction = Notification.Name("RoomAir.selectHistory")
@@ -15,6 +16,17 @@ struct RoomAirApp {
     if args.contains("--login-item-status") {
       print(LoginItem(live: true).state.label)
       return
+    }
+    if args.contains("--notification-status") {
+      // Querying settings never shows an authorization prompt.
+      let alerts = CloudAlerts()
+      Task {
+        await alerts.refresh()
+        print(alerts.enabled ? String(describing: alerts.permission) : "off")
+        exit(EXIT_SUCCESS)
+      }
+      RunLoop.main.run(until: Date().addingTimeInterval(8))
+      exit(EXIT_FAILURE)
     }
     let app = NSApplication.shared
     let delegate = AppDelegate()
@@ -45,7 +57,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     appearanceSubscription = model.preferences.$appearance.removeDuplicates().sink {
       NSApp.appearance = $0.native
     }
-    tray = StatusTray(model: model) { [weak self] metric in self?.showWindow(metric) }
+    if Bundle.main.bundleURL.pathExtension == "app",
+      Bundle.main.bundleIdentifier == "local.roomair.g2"
+    {
+      UNUserNotificationCenter.current().delegate = self
+    }
+    tray = StatusTray(
+      model: model, open: { [weak self] metric in self?.showWindow(metric) },
+      health: { [weak self] in self?.showHealth() })
     recorder.start()
     let menu = NSMenu()
     let appMenu = NSMenu()
@@ -56,6 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let settings = appMenu.addItem(
       withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
     settings.target = self
+    let health = appMenu.addItem(
+      withTitle: "云端健康…", action: #selector(showHealth), keyEquivalent: "u")
+    health.target = self
     appMenu.addItem(.separator())
     let show = appMenu.addItem(
       withTitle: "打开主窗口", action: #selector(showMain), keyEquivalent: "1")
@@ -103,11 +125,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     NSApp.mainMenu = menu
     loginLaunch =
       loginLaunch || LoginItem.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent)
-    if !loginLaunch { showWindow(nil) }
+    if !loginLaunch && !CommandLine.arguments.contains("--background") { showWindow(nil) }
   }
 
   @objc private func showMain() { showWindow(nil) }
   @objc private func showSummary() { tray?.toggle() }
+  @objc func showHealth() {
+    showWindow(nil)
+    if model.sheet == nil { model.sheet = .health }
+  }
   @objc private func showSettings() {
     showWindow(nil)
     if model.sheet == nil { model.sheet = .settings }
@@ -178,4 +204,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     NotificationCenter.default.post(name: .airHistoryAction, object: sender.tag)
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completion: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completion([.banner, .list, .sound])
+  }
+
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completion: @escaping () -> Void
+  ) {
+    if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+      Task { @MainActor [weak self] in self?.showHealth() }
+    }
+    completion()
+  }
 }

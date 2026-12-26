@@ -69,7 +69,7 @@ def configure_device(home, operation):
     check(info.get('model') == 'daikin' and info.get('device_id', '').lower() == device
           and info.get('hardware_model') in ('BRY88AB151K', 'BRY88AX151K')
           and info.get('firmware_variant') == 'full'
-          and info.get('version') == '1.0.0-8778fd-air2.1',
+          and info.get('version') in ('1.0.0-8778fd-air2.1', '1.0.0-8778fd-air2.2'),
           '局域网的设备与 Mac 绑定的 G2 或目标固件不一致')
     check(info.get('auth_required') is True, '设置设备管理密码并在 Mac 重新连接后，才能配置云端')
     cred = owner(home)

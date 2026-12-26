@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = '室内空气.app'
 EXECUTABLE = APP + '/Contents/MacOS/RoomAir'
 IMAGE = 'RoomAir-BRY88AB151K.ota.bin.raw'
+FIRMWARE = b'1.0.0-8778fd-air2.2'
 APP_FILES = ('Info.plist', 'MacOS/RoomAir', '_CodeSignature/CodeResources',
              'Resources/AirMarkTemplate.png', 'Resources/AirMarkTemplate@2x.png',
              'Resources/RoomAir.icns')
@@ -79,6 +80,8 @@ def assemble(files):
             and raw[320:352].rstrip(b'\0') == b'PHICOMM-DAIKIN-1:full'
             and sha256(raw[:-32]).digest() == raw[-32:], 'Unexpected G2 image')
     digest = sha256(raw).hexdigest()
+    require(FIRMWARE + b'\0' in raw and FIRMWARE in blobs['INSTALL.md'],
+            'Expected the public G2 firmware and matching installation guide')
     require(digest.encode() in blobs['INSTALL.md'], 'Update the published firmware digest')
     require(f'RoomAir-G2-{version}.zip'.encode() in blobs['README.md'], 'Update download links')
     blobs['SHA256SUMS'] = ''.join(
@@ -102,7 +105,7 @@ def main():
         zip_path = Path(scratch) / target.name
         with zipfile.ZipFile(zip_path, 'x') as package:
             for path, data in sorted(blobs.items()):
-                entry = zipfile.ZipInfo(name + '/' + path, (2026, 12, 20, 0, 0, 0))
+                entry = zipfile.ZipInfo(name + '/' + path, (2026, 12, 27, 0, 0, 0))
                 entry.create_system = 3
                 mode = 0o755 if path == EXECUTABLE else 0o644
                 entry.external_attr = (stat.S_IFREG | mode) << 16

@@ -1,6 +1,7 @@
 import AirCore
 import AppKit
 import SwiftUI
+import Combine
 
 /// Kept alive by the application even when no windows exist. The popover
 /// and its TimelineView are created only while the user is reading them.
@@ -10,7 +11,11 @@ import SwiftUI
   private let model: DashboardModel
   private let open: (Metric?) -> Void
 
-  init(model: DashboardModel, open: @escaping (Metric?) -> Void) {
+  private let health: () -> Void
+  private var subscription: AnyCancellable?
+
+  init(model: DashboardModel, open: @escaping (Metric?) -> Void, health: @escaping () -> Void) {
+    self.health = health
     self.model = model
     self.open = open
     super.init()
@@ -27,6 +32,18 @@ import SwiftUI
     button.toolTip = "室内空气 · 点击查看实时读数"
     button.target = self
     button.action = #selector(toggle)
+    subscription = model.$health.map(\.finding).removeDuplicates().sink { [weak self] finding in
+      guard let self, let button = self.item.button else { return }
+      self.item.length = finding.alert ? NSStatusItem.variableLength : NSStatusItem.squareLength
+      button.image = finding.alert
+        ? NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: finding.kind.title)
+        : mark
+      button.title = finding.alert ? " 云端" : ""
+      button.imagePosition = finding.alert ? .imageLeading : .imageOnly
+      let text = "室内空气 · " + finding.kind.title
+      button.toolTip = text + (finding.alert ? "\n" + finding.detail : "")
+      button.setAccessibilityLabel(text)
+    }
   }
 
   @objc func toggle() {
@@ -48,6 +65,10 @@ import SwiftUI
         self?.panel?.animates = false
         self?.panel?.close()
         NSApp.terminate(nil)
+      },
+      health: { [weak self] in
+        self?.panel?.performClose(nil)
+        self?.health()
       }
     ).modifier(AirPreferencesScope(preferences: model.preferences))
     let controller = NSHostingController(rootView: view)
@@ -72,6 +93,7 @@ import SwiftUI
   }
 
   func remove() {
+    subscription = nil
     panel?.close()
     panel = nil
     NSStatusBar.system.removeStatusItem(item)

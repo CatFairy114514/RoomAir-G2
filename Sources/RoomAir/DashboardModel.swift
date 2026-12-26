@@ -4,7 +4,7 @@ import Foundation
 import SwiftUI
 
 enum AirSheet: String, Identifiable {
-  case setup, settings
+  case setup, settings, health
   var id: String { rawValue }
 }
 
@@ -102,6 +102,17 @@ final class DashboardModel: ObservableObject {
   lazy var historyService = HistoryService(store: history) { [weak self] state in
     self?.archive = state
   }
+  @Published private(set) var health = CloudHealth()
+  lazy var alerts = CloudAlerts(defaults: defaults)
+  lazy var healthService = CloudHealthService(
+    defaults: defaults,
+    notify: { [weak self] notice, detail in self?.alerts.deliver(notice, detail: detail) },
+    publish: { [weak self] status in self?.acceptHealth(status) })
+
+  func acceptHealth(_ status: CloudHealth) {
+    if health != status { health = status }
+  }
+
   var historyEnabled: Bool { !asleep && !connecting }
   var showingCloud: Bool {
     guard deviceID != nil, offline, !paused, let last = archive.sync?.latestSample
@@ -288,6 +299,8 @@ final class DashboardModel: ObservableObject {
         let frame = try await client.read(address: target, deviceID: deviceID, password: password)
         guard !Task.isCancelled, session == generation else { return }
         await accept(frame, session: session)
+        guard !Task.isCancelled, session == generation else { return }
+        healthService.didRead(address: target, deviceID: deviceID, password: password)
         next = start.advanced(by: .seconds(5))
         if next <= clock.now { next = clock.now.advanced(by: .seconds(5)) }
       } catch {

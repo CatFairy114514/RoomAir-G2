@@ -6,9 +6,10 @@ RoomAir 的 Mac 应用、G2 固件修改、部署工具和云端代码按 GNU Ge
 
 ## 对应源码
 
-- [RoomAir G2 v0.2.1 源码](https://github.com/CatFairy114514/RoomAir-G2/tree/v0.2.1) 收录应用、接收端、固件修改和[构建步骤](BUILD.md)。
+- [RoomAir G2 v0.3.0 源码](https://github.com/CatFairy114514/RoomAir-G2/tree/v0.3.0) 收录应用、接收端、固件修改和[构建步骤](BUILD.md)。
 - 固件基于 [phicomm-io/iotcloud-community-firmware 8778fd38](https://github.com/phicomm-io/iotcloud-community-firmware/tree/8778fd38aedb47e7e524261c806d0dd0097afdbf)，版本 v1.0.0，GPL-3.0。[原厂 OTA 发送器](https://github.com/phicomm-io/iotcloud-community-firmware/blob/8778fd38aedb47e7e524261c806d0dd0097afdbf/docs/public/assets/tools/daikin-stock-ota/daikin_stock_ota.py) 保留上游原文。
-- 2026-12-20，RoomAir 贡献者为 G2 `full` 添加了分钟队列、HTTPS 上报、独立接收端绑定和控制命令，修改了启动、复位、固件升级互斥和构建路径处理。[完整集成脚本](https://github.com/CatFairy114514/RoomAir-G2/blob/v0.2.1/CloudAir/tools/overlay.py) 对固定提交应用修改，新增源文件位于 [CloudAir/firmware](https://github.com/CatFairy114514/RoomAir-G2/tree/v0.2.1/CloudAir/firmware)。
+- 2026-12-20，RoomAir 贡献者为 G2 `full` 添加了分钟队列、HTTPS 上报、独立接收端绑定和控制命令，修改了启动、复位、固件升级互斥和构建路径处理。[完整集成脚本](https://github.com/CatFairy114514/RoomAir-G2/blob/v0.3.0/CloudAir/tools/overlay.py) 对固定提交应用修改，新增源文件位于 [CloudAir/firmware](https://github.com/CatFairy114514/RoomAir-G2/tree/v0.3.0/CloudAir/firmware)。
+- 2026-12-27，RoomAir 贡献者更新了 G2 的 TLS 内存检查、断线重试、批量传输及只读诊断，配套更新了接收端和 Mac 端云端健康检查。
 - 设备页面由该提交的 [frontend.lock.json](https://github.com/phicomm-io/iotcloud-community-firmware/blob/8778fd38aedb47e7e524261c806d0dd0097afdbf/frontend.lock.json) 指定，源自 [iotcloud-community-frontend a582ed4d](https://github.com/phicomm-io/iotcloud-community-frontend/tree/a582ed4d0fa055cdb809311dec4a2ec20daccbac)。仅将 `devices/daikin/index.html.gz` 嵌入 G2。
 - [上游第三方声明](https://github.com/phicomm-io/iotcloud-community-firmware/blob/8778fd38aedb47e7e524261c806d0dd0097afdbf/THIRD_PARTY_NOTICES.md) 和 [PlatformIO 配置](https://github.com/phicomm-io/iotcloud-community-firmware/blob/8778fd38aedb47e7e524261c806d0dd0097afdbf/DAIKIN/platformio.ini) 列出各平台来源。
 

@@ -78,6 +78,11 @@ public:
     f = slots_[head_];
     return true;
   }
+  unsigned peekBatch(Frame *frames,unsigned limit) const {
+    const unsigned n=count_<limit?count_:limit;
+    for(unsigned i=0;i<n;++i)frames[i]=slots_[(head_+i)%capacity];
+    return n;
+  }
   // The receiver rejects a malformed/out-of-window row (400/422) or a
   // different value for a minute it has already stored (409). Retrying those
   // forever would prevent the next valid minute from being delivered.

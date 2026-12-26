@@ -70,6 +70,8 @@ struct Dashboard: View {
     .sheet(item: $model.sheet) { sheet in
       if sheet == .settings {
         SettingsView(model: model)
+      } else if sheet == .health {
+        CloudHealthView(model: model)
       } else {
         ConnectView(model: model)
       }
@@ -304,7 +306,16 @@ struct Dashboard: View {
         if !compact { Text("·  每 5 秒读取") }
       }
       Spacer(minLength: 2)
-      if device != nil {
+      if device != nil && model.health.cloudIssue != .unconfigured {
+        Button {
+          model.sheet = .health
+        } label: {
+          Label(model.health.finding.kind.title, systemImage: model.health.finding.symbol)
+            .foregroundStyle(model.health.finding.alert ? Color.airWarning : Color.lake)
+            .padding(.vertical, 5).padding(.horizontal, 4)
+        }.buttonStyle(AirButtonStyle()).help(model.health.finding.detail + "\n查看云端健康")
+      }
+      if device != nil && (!compact || model.health.cloudIssue == .unconfigured) {
         Button {
           model.sheet = .settings
         } label: {

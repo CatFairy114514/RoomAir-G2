@@ -71,6 +71,29 @@ struct CloudSample: Decodable, Sendable {
   }
 }
 
+/// Decode a health probe using the history validator, without changing any cursor.
+/// The service returns an explicit null when there are no records yet.
+public enum CloudHead {
+  private struct Reply: Decodable {
+    let source: String
+    let row: CloudSample?
+    enum Key: CodingKey { case source, row }
+    init(from decoder: Decoder) throws {
+      let record = try decoder.container(keyedBy: Key.self)
+      source = try record.decode(String.self, forKey: .source)
+      guard record.contains(.row) else { throw CloudHistoryError.invalidPage }
+      row = try record.decodeIfPresent(CloudSample.self, forKey: .row)
+    }
+  }
+
+  public static func sampleDate(_ data: Data, source: String) throws -> Date? {
+    guard data.count <= 4096, let reply = try? JSONDecoder().decode(Reply.self, from: data)
+    else { throw CloudHistoryError.invalidPage }
+    guard reply.source == source else { throw CloudHistoryError.sourceMismatch }
+    return reply.row.map { Date(timeIntervalSince1970: TimeInterval($0.sampled)) }
+  }
+}
+
 /// Persist the claim before making a request. A crash, sleep or network failure
 /// can interrupt this optional read, but cannot turn it into a polling loop.
 public struct CloudFollowUp: Equatable, Sendable {

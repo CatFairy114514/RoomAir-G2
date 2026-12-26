@@ -2,19 +2,19 @@
 
 **先看机身铭牌。** 本次提供的固件只适用于大金二代 `BRY88AB151K`，使用原厂分区和 `full` 应用。G1、G3、带屏机型、`hub` 版本或无法确认分区的设备请停止。已安装兼容的 OpenIoT G2 `full` 时，可以先[直接连 Mac](#mac)。
 
-固件版本为 `1.0.0-8778fd-air2.1`。项目已检查镜像格式、分区容量和离线发送器，并完成软件联调。**此版本未在实机上完成一次全新的无线安装验证。** 进入原厂升级模式就可能擦除备用应用槽或重置配置。无线失败时可能需要拆机、串口和本机原始 Flash 备份才能恢复。请先备份可用配置，保持稳定供电，确认可接受风险再操作。
+固件版本为 `1.0.0-8778fd-air2.2`。项目已检查镜像格式、分区容量和离线发送器，并完成软件联调。**此版本未在实机上完成一次全新的无线安装验证。** 进入原厂升级模式就可能擦除备用应用槽或重置配置。无线失败时可能需要拆机、串口和本机原始 Flash 备份才能恢复。请先备份可用配置，保持稳定供电，确认可接受风险再操作。
 
 <a id="verify"></a>
 
 ## 1. 下载和校验
 
-从[同一个 Release](https://github.com/CatFairy114514/RoomAir-G2/releases/tag/v0.2.1) 下载 `RoomAir-G2-0.2.1.zip` 和 `SHA256SUMS`，放在一起。在该目录打开终端，运行以下命令。
+从[同一个 Release](https://github.com/CatFairy114514/RoomAir-G2/releases/tag/v0.3.0) 下载 `RoomAir-G2-0.3.0.zip` 和 `SHA256SUMS`，放在一起。在该目录打开终端，运行以下命令。
 
 ```sh
 shasum -a 256 -c SHA256SUMS
 ```
 
-确认 ZIP 显示 `OK`，用「归档实用工具」解压。**下文命令都在解压得到的 `RoomAir-G2-0.2.1` 文件夹中运行。** 在移动 App 前检查内部文件。
+确认 ZIP 显示 `OK`，用「归档实用工具」解压。**下文命令都在解压得到的 `RoomAir-G2-0.3.0` 文件夹中运行。** 在移动 App 前检查内部文件。
 
 ```sh
 shasum -a 256 -c SHA256SUMS
@@ -24,7 +24,7 @@ codesign --verify --deep --strict "室内空气.app"
 如有报错，停止安装并重新从发布页下载。固件文件 `RoomAir-BRY88AB151K.ota.bin.raw` 的 SHA-256 为
 
 ```text
-3b6c161dbec37683303f060b55c8ca9b78c33c8ea8d5d396bd38081ce96ff14f
+5b5110090d0c0a4675bce077578d2ff21f2e6ac2c2c0c61fb495ac5070c0de28
 ```
 
 <a id="stock"></a>
@@ -37,7 +37,7 @@ codesign --verify --deep --strict "室内空气.app"
 
 ```sh
 python3 OTA/daikin_stock_ota.py RoomAir-BRY88AB151K.ota.bin.raw \
-  --sha256 3b6c161dbec37683303f060b55c8ca9b78c33c8ea8d5d396bd38081ce96ff14f \
+  --sha256 5b5110090d0c0a4675bce077578d2ff21f2e6ac2c2c0c61fb495ac5070c0de28 \
   --check-only
 ```
 
@@ -59,7 +59,7 @@ python3 OTA/daikin_stock_ota.py --probe-versions SV.02.00.01.16 SV.02.00.01.32
 printf '首个接受标签（含 SV. 前缀） '
 IFS= read -r LABEL
 python3 OTA/daikin_stock_ota.py RoomAir-BRY88AB151K.ota.bin.raw \
-  --sha256 3b6c161dbec37683303f060b55c8ca9b78c33c8ea8d5d396bd38081ce96ff14f \
+  --sha256 5b5110090d0c0a4675bce077578d2ff21f2e6ac2c2c0c61fb495ac5070c0de28 \
   --version "$LABEL"
 ```
 
@@ -73,11 +73,15 @@ python3 OTA/daikin_stock_ota.py RoomAir-BRY88AB151K.ota.bin.raw \
 
 只需要直连时，跳到下一节。已使用上述固件版本时也无需重复安装。
 
+**从公开版 `air2.1` 更新**时，可沿用原配对。已启用独立上报的用户，请先按[旧版接收端更新说明](CloudAir/SETUP.md#upgrade)备份并验证云端，再确认待发数已归零。重启会清空内存中的待发记录，部分传感器需重新预热。切勿用这个通用镜像覆盖早期定制的 `air2`，它们的配对记录格式不同。
+
 需要独立上报时，先在设备页面核实 G2、`full` 和原厂分区，备份配置并核对镜像摘要。本次提供的是社区构建的原生应用镜像，没有上游发布签名。只可在当前固件明确支持该型号本地原生 OTA 且信任文件来源时，通过设备页面内置的「允许未签名的固件」与「上传并升级」操作，选择 `RoomAir-BRY88AB151K.ota.bin.raw`。该入口不验证发布者身份。若页面无此入口、要求切换变体或报告不兼容，请停止。设备重启后再次核对版本。请勿给已运行 OpenIoT 的设备执行原厂按键流程。
 
 <a id="mac"></a>
 
 ## 4. 在 Mac 连接
+
+已有同名应用时，在菜单栏退出旧版，保留原应用支持目录和钥匙串，再用新版替换原来位置的应用。打开后先核对已有设备和历史曲线。已经连接的设备无需忘记或重新配对。云端健康入口在菜单栏，也可在主窗口按 `⌘U`。
 
 1. 将 `室内空气.app` 拖到「应用程序」文件夹，再打开。当前使用 ad hoc 签名，未经过 Apple 公证。如果 macOS 提示无法验证开发者，先核对上面的摘要，确认信任后按 [Apple 指引](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」为这一个 App 选择「仍要打开」。系统报告文件损坏或包含恶意软件时请停止。
 2. 允许本地网络访问。Mac 和传感器需要位于可以互相访问的可信家庭网络。建议在路由器上为传感器保留 DHCP 地址。

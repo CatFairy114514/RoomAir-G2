@@ -79,6 +79,17 @@ public struct CloudAccess: Sendable {
     guard (0..<1_000_000_000_000_000).contains(after),
       let url = URL(string: "https://\(host)/v1/history?after=\(after)")
     else { throw CloudAccessIssue.response }
+    return readRequest(url)
+  }
+
+  public func latestRequest() throws -> URLRequest {
+    guard let url = URL(string: "https://\(host)/v1/latest") else {
+      throw CloudAccessIssue.response
+    }
+    return readRequest(url)
+  }
+
+  private func readRequest(_ url: URL) -> URLRequest {
     var request = URLRequest(
       url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
     request.httpMethod = "GET"

@@ -4,7 +4,11 @@ import Foundation
 
 /// Read-only OpenIoT G2 client. The caller owns polling, cancellation and credentials.
 /// DeviceAddress permits only an explicit private IPv4 address and fixed HTTP paths.
-actor DeviceClient {
+protocol UplinkFeed: Sendable {
+  func health(address: DeviceAddress, deviceID: String, password: String?) async throws -> Uplink
+}
+
+actor DeviceClient: UplinkFeed {
   private let session: URLSession
   private static let bodyLimit = 65_536
 
@@ -33,6 +37,26 @@ actor DeviceClient {
   }
 
   func read(address: DeviceAddress, deviceID: String, password: String?) async throws -> Snapshot {
+    let (request, info) = try await verifiedRequest(
+      address.statusURL, address: address, deviceID: deviceID, password: password)
+    let snapshot = try await fetch(request, decode: AirDecoder.status)
+    guard snapshot.deviceID == info.deviceID, snapshot.hardwareModel == info.hardwareModel else {
+      throw ConnectionIssue.identityChanged
+    }
+    guard snapshot.version == info.version else { throw ConnectionIssue.invalidResponse }
+    return snapshot
+  }
+
+  func health(address: DeviceAddress, deviceID: String, password: String?) async throws -> Uplink {
+    let (request, info) = try await verifiedRequest(
+      address.healthURL, address: address, deviceID: deviceID, password: password)
+    guard info.version.contains("-air2") else { throw ConnectionIssue.invalidResponse }
+    return try await fetch(request, mime: "application/json", limit: 2048, decode: Uplink.decode)
+  }
+
+  private func verifiedRequest(
+    _ url: URL, address: DeviceAddress, deviceID: String, password: String?
+  ) async throws -> (URLRequest, DeviceInfo) {
     // A DHCP lease may change hands. Never attach Basic credentials to the info probe.
     let info: DeviceInfo
     do {
@@ -45,30 +69,27 @@ actor DeviceClient {
     try Task.checkCancellation()
     guard info.deviceID == deviceID.lowercased() else { throw ConnectionIssue.identityChanged }
 
-    var request = URLRequest(url: address.statusURL)
+    var request = URLRequest(url: url)
     if info.authRequired {
       guard let password, !password.isEmpty else { throw ConnectionIssue.unauthorized }
       let token = Data("admin:\(password)".utf8).base64EncodedString()
       request.setValue("Basic \(token)", forHTTPHeaderField: "Authorization")
     }
 
-    let snapshot = try await fetch(request, decode: AirDecoder.status)
-    guard snapshot.deviceID == info.deviceID, snapshot.hardwareModel == info.hardwareModel else {
-      throw ConnectionIssue.identityChanged
-    }
-    guard snapshot.version == info.version else { throw ConnectionIssue.invalidResponse }
-    return snapshot
+    return (request, info)
   }
 
-  private func fetch<Value>(_ input: URLRequest, decode: (Data) throws -> Value) async throws
-    -> Value
+  private func fetch<Value>(
+    _ input: URLRequest, mime: String = "application/msgpack", limit: Int = DeviceClient.bodyLimit,
+    decode: (Data) throws -> Value
+  ) async throws -> Value
   {
     var request = input
     request.httpMethod = "GET"
     request.timeoutInterval = 3
     request.cachePolicy = .reloadIgnoringLocalCacheData
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-    request.setValue("application/msgpack", forHTTPHeaderField: "Accept")
+    request.setValue(mime, forHTTPHeaderField: "Accept")
     do {
       try Task.checkCancellation()
       let (stream, response) = try await session.bytes(for: request)
@@ -77,14 +98,14 @@ actor DeviceClient {
         throw ConnectionIssue.invalidResponse
       }
       if let issue = ConnectionIssue.from(statusCode: http.statusCode) { throw issue }
-      guard http.mimeType?.lowercased() == "application/msgpack",
-        http.expectedContentLength <= Int64(Self.bodyLimit)
+      guard http.mimeType?.lowercased() == mime,
+        http.expectedContentLength <= Int64(limit)
       else { throw ConnectionIssue.invalidResponse }
 
       // A chunked or compressed response can exceed the declared length.
       var body = Data()
       for try await byte in stream {
-        guard body.count < Self.bodyLimit else { throw ConnectionIssue.invalidResponse }
+        guard body.count < limit else { throw ConnectionIssue.invalidResponse }
         body.append(byte)
       }
       try Task.checkCancellation()

@@ -1,9 +1,11 @@
 # 从源码构建
 
-发布版本为 [v0.2.1](https://github.com/CatFairy114514/RoomAir-G2/tree/v0.2.1)，Mac 构建号 12，固件 `1.0.0-8778fd-air2.1`。使用下面的命令从对应标签开始，或下载 [GitHub 源码归档](https://github.com/CatFairy114514/RoomAir-G2/archive/refs/tags/v0.2.1.zip) 并进入解压目录。所有构建均在本地执行，无需设备、密钥或 Cloudflare 账户。
+[v0.3.0](https://github.com/CatFairy114514/RoomAir-G2/tree/v0.3.0) 包含 Mac 应用 0.3.0（构建 15）与通用固件 `1.0.0-8778fd-air2.2`。通用固件沿用 `air2.1` 的配对格式。早期定制 `air2` 使用不同的配对记录和所有者校验方式，请勿混刷。
+
+使用下面的命令从对应标签开始，或下载 [GitHub 源码归档](https://github.com/CatFairy114514/RoomAir-G2/archive/refs/tags/v0.3.0.zip) 并进入解压目录。所有构建均在本地执行，无需设备、密钥或 Cloudflare 账户。
 
 ```sh
-git clone --depth 1 --branch v0.2.1 https://github.com/CatFairy114514/RoomAir-G2.git
+git clone --depth 1 --branch v0.3.0 https://github.com/CatFairy114514/RoomAir-G2.git
 cd RoomAir-G2
 ```
 
@@ -21,7 +23,7 @@ lipo -archs "dist/室内空气.app/Contents/MacOS/RoomAir"
 
 ## G2 固件
 
-使用 macOS 或 Linux、Git 和 Python 3.11。首次构建需要访问 GitHub、Python 软件包索引和 PlatformIO。
+使用 macOS 或 Linux、Git 和 Python 3.11 或 3.12。首次构建需要访问 GitHub、Python 软件包索引和 PlatformIO。
 
 ```sh
 python3.11 -m venv .venv

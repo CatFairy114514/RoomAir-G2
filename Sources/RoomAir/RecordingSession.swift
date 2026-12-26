@@ -45,6 +45,7 @@ import Network
     network?.cancel()
     network = nil
     model.historyService.stop()
+    model.healthService.stop()
     loop?.cancel()
     loop = nil
   }
@@ -56,6 +57,7 @@ import Network
 
   private func replaceLoop(_ generation: Int) {
     model.historyService.stop()
+    model.healthService.stop()
     let previous = loop
     previous?.cancel()
     loop = Task { @MainActor [model, poll] in
@@ -63,7 +65,10 @@ import Network
       // Allow an in-flight cancellation to finish before the next request.
       await previous?.value
       guard !Task.isCancelled, model.generation == generation else { return }
-      if model.historyEnabled, let device = model.deviceID { model.historyService.start(device: device) }
+      if model.historyEnabled, let device = model.deviceID {
+        model.historyService.start(device: device)
+        model.healthService.start(device: device)
+      }
       let activity: NSObjectProtocol? =
         model.deviceID != nil
         ? ProcessInfo.processInfo.beginActivity(

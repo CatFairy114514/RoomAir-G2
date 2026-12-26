@@ -1,4 +1,4 @@
-function unpack(buffer) {
+function unpack(buffer, batch) {
   const view = new DataView(buffer);
   let at = 0;
   function byte() { return view.getUint8(at++); }
@@ -11,18 +11,35 @@ function unpack(buffer) {
     if (!Number.isFinite(n)) throw Error('value');
     return n;
   }
-  if (byte() !== 0x9e || byte() !== 1) throw Error('version');
-  const sampled = item(0xce);
-  const values = Array.from({length:6}, () => item(0xca));
-  const ages = Array.from({length:6}, () => item(0xce));
-  if (sampled === null || at !== buffer.byteLength) throw Error('shape');
-  const min = [-100,0,0,0,0,0], max = [200,100,10000,65535,65535,65535];
-  for (let i = 0; i < 6; ++i) {
-    const v = values[i], a = ages[i];
-    if ((v === null) !== (a === null) ||
-        (v !== null && (v < min[i] || v > max[i] || a >= 3600000))) throw Error('range');
+  function frame() {
+    if (byte() !== 0x9e || byte() !== 1) throw Error('version');
+    const sampled = item(0xce);
+    const values = Array.from({length:6}, () => item(0xca));
+    const ages = Array.from({length:6}, () => item(0xce));
+    if (sampled === null) throw Error('shape');
+    const min = [-100,0,0,0,0,0], max = [200,100,10000,65535,65535,65535];
+    for (let i = 0; i < 6; ++i) {
+      const v = values[i], a = ages[i];
+      if ((v === null) !== (a === null) ||
+          (v !== null && (v < min[i] || v > max[i] || a >= 3600000))) throw Error('range');
+    }
+    return [Math.floor(sampled / 60),sampled,...values,JSON.stringify(ages)];
   }
-  return [Math.floor(sampled / 60),sampled,...values,JSON.stringify(ages)];
+  // Batch v2 is [2, [v1_frame, ...]] in the same restricted MsgPack subset.
+  let n=1;
+  if (batch) {
+    if (byte()!==0x92 || byte()!==2) throw Error('batch version');
+    n=byte()-0x90;
+    if (n<1 || n>10) throw Error('batch size');
+  }
+  const rows=[];
+  for (let i=0;i<n;++i) {
+    const row=frame();
+    if (i && rows[i-1][0]>=row[0]) throw Error('minute order');
+    rows.push(row);
+  }
+  if (at!==buffer.byteLength) throw Error('trailing bytes');
+  return rows;
 }
 
 const noStore = {'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff'};
@@ -40,10 +57,36 @@ async function proof(request) {
 function same(a,b) {
   return valid(a) && valid(b) && crypto.subtle.timingSafeEqual(encoder.encode(a),encoder.encode(b));
 }
+// A single transaction inserts only missing minutes and reads every row
+// back. A conflicting minute blocks the whole INSERT. Retry after a lost
+// acknowledgement is idempotent, including for a batch that has grown.
+async function acceptBatch(db, rows) {
+  const keys=columns.split(',');
+  const values=rows.map(()=>'(?,?,?,?,?,?,?,?,?)').join(',');
+  const identical=keys.slice(1).map(k=>'s.'+k+' IS i.'+k).join(' AND ');
+  const insert=db.prepare(
+    'WITH incoming ('+columns+') AS (VALUES '+values+') '+
+    'INSERT INTO samples ('+columns+') SELECT f.* FROM incoming f '+
+    'WHERE NOT EXISTS (SELECT 1 FROM incoming i JOIN samples s ON i.minute=s.minute '+
+    'WHERE NOT ('+identical+')) '+
+    'AND NOT EXISTS (SELECT 1 FROM samples WHERE minute=f.minute) ORDER BY f.minute'
+  ).bind(...rows.flat());
+  const read=db.prepare('SELECT '+columns+' FROM samples WHERE minute IN ('+
+    rows.map(()=>'?').join(',')+') ORDER BY minute').bind(...rows.map(r=>r[0]));
+  const [saved,checked]=await db.batch([insert,read]);
+  if (!saved.success || !checked.success || !Array.isArray(checked.results)) return empty(503);
+  const existing=new Map(checked.results.map(r=>[r.minute,r]));
+  for (const row of rows) {
+    const old=existing.get(row[0]);
+    if (old && !keys.every((k,i)=>old[k]===row[i])) return empty(409);
+  }
+  if (existing.size!==rows.length || !rows.every(r=>existing.has(r[0]))) return empty(503);
+  return empty(204);
+}
 const routes=new Map([
   ['GET /v1/status','reader'], ['GET /v1/latest','reader'], ['GET /v1/history','reader'],
   ['POST /v1/bind','owner'], ['POST /v1/check','owner'], ['POST /v1/rotate','owner'],
-  ['POST /v1/sample','device']
+  ['POST /v1/sample','device'], ['POST /v1/batch','device']
 ]);
 async function handle(req,env) {
   const url=new URL(req.url);
@@ -103,15 +146,18 @@ async function handle(req,env) {
   }
   if (req.headers.get('Content-Type')!=='application/msgpack' || req.headers.has('Content-Encoding')) return empty(415);
   const len=Number(req.headers.get('Content-Length'));
-  if (!Number.isInteger(len) || len<19 || len>67) return empty(413);
-  let row;
+  const batch=url.pathname==='/v1/batch';
+  if (!Number.isInteger(len) || len<(batch?22:19) || len>(batch?673:67)) return empty(413);
+  let rows;
   try {
     const body=await req.arrayBuffer();
     if (body.byteLength!==len) return empty(400);
-    row=unpack(body);
+    rows=unpack(body,batch);
   } catch {return empty(400);}
   const now=Math.floor(Date.now()/1000);
-  if (row[1]<now-7200 || row[1]>now+120) return empty(422);
+  if (rows.some(row=>row[1]<now-7200 || row[1]>now+120)) return empty(422);
+  if (batch) return acceptBatch(env.DB,rows);
+  const row=rows[0];
   if (url.pathname==='/v1/check') {
     if (row.slice(2,8).some(v=>v!==null)) return empty(400);
     const v=await env.DB.prepare('INSERT OR REPLACE INTO probe(id,utc) VALUES(1,?) RETURNING utc')

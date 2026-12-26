@@ -33,7 +33,7 @@ main=once(main,'static const char *version=DAIKIN_VERSION;', '''#if defined(IOTC
 #endif
 #define ROOMAIR_G2_BUILD 1
 #include "air_lock.h"
-static const char *version="1.0.0-8778fd-air2.1";''')
+static const char *version="1.0.0-8778fd-air2.2";''')
 main=once(main,'static bool resetConfiguration(){','static bool resetConfiguration(){\n#ifdef ROOMAIR_G2_BUILD\n  if(!air::clearForReset())return false;\n#endif')
 main=once(main,'void setup(){','#include "air_runtime.inc"\nvoid setup(){')
 main=once(main,'  // Confirm local startup once the command server is available.', '  if(web)air::registerLocal(web);\n  // Confirm local startup once the command server is available.')

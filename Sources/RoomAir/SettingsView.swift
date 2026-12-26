@@ -8,6 +8,7 @@ struct SettingsView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var systemReduce
   @LocalState private var deviceOpen = false
+  @LocalState private var healthOpen = false
 
   init(model: DashboardModel) {
     self.model = model
@@ -24,103 +25,113 @@ struct SettingsView: View {
           .buttonStyle(.borderedProminent).controlSize(.large)
           .keyboardShortcut(.defaultAction)
       }
-      VStack(alignment: .leading, spacing: 9) {
-        Text("外观").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet)
-        HStack(spacing: 12) {
-          ForEach(AirAppearance.allCases) { item in
-            appearanceCard(item)
-          }
-        }
-      }
-      VStack(spacing: 0) {
-        row("sparkles", "界面动效", "数值、页面和曲线量程的过渡") {
-          toggle("界面动效", $preferences.motion).disabled(systemReduce)
-        }
-        separator
-        row("wind", "动态背景", "随实时读数变化的场景动画") {
-          toggle("动态背景", $preferences.artwork).disabled(systemReduce)
-        }
-        if systemReduce {
-          Text("系统已开启「减弱动态效果」，当前显示静态画面。")
-            .font(.system(size: 12)).foregroundStyle(Color.quiet)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 45).padding(
-              .bottom, 10)
-        }
-        separator
-        row("chart.xyaxis.line", "默认历史时段", "下次启动时使用") {
-          Picker("默认历史时段", selection: $preferences.period) {
-            ForEach(AirPeriod.allCases) { period in
-              Text(period == .half ? "30 分钟" : period.title).tag(period)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 13) {
+          VStack(alignment: .leading, spacing: 9) {
+            Text("外观").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet)
+            HStack(spacing: 12) {
+              ForEach(AirAppearance.allCases) { item in
+                appearanceCard(item)
+              }
             }
-          }.labelsHidden().frame(width: 106)
-        }
-      }.groupPanel()
-      VStack(alignment: .leading, spacing: 0) {
-        row(
-          model.archive.needsAttention ? "exclamationmark.icloud" : "icloud.and.arrow.down",
-          model.archive.localOnly ? "云端同步（可选）" : "每天同步一次", syncDetail
-        ) {
-          Button {
-            model.historyService.requestSync(manual: true)
-          } label: {
-            HStack(spacing: 5) {
-              if model.archive.syncing { ProgressView().controlSize(.small) }
-              Text(model.archive.syncing ? "同步中" : model.archive.localOnly ? "检查配置" : "立即同步")
-            }.frame(minWidth: 68)
-          }.disabled(model.deviceID == nil || model.archive.syncing)
-            .help("只下载新记录。上报有延迟时，稍后自动补读一次。")
-        }
-        if let note = model.archive.coverageNote {
-          Label {
-            VStack(alignment: .leading, spacing: 3) {
-              Text("截至最后一条云端记录，向前 24 小时").foregroundStyle(Color.quiet)
-              Text(note).foregroundStyle(Color.ink)
-            }.fixedSize(horizontal: false, vertical: true)
-          } icon: {
-            Image(systemName: "chart.bar.xaxis").foregroundStyle(Color.lake)
           }
-          .font(.system(size: 11.5))
-          .padding(.horizontal, 21).padding(.bottom, 9)
-        }
-        separator
-        Label(
-          model.archive.maintenanceFailed
-            ? "历史整理失败，已保留原始读数。请检查可用空间。"
-            : "近 24 小时保留直连细节，更早每分钟留一条。",
-          systemImage: model.archive.maintenanceFailed ? "exclamationmark.triangle" : "clock"
-        )
-        .font(.system(size: 11.5, weight: .medium))
-        .foregroundStyle(model.archive.maintenanceFailed ? Color.airWarning : Color.quiet)
-        .padding(.horizontal, 21).padding(.vertical, 8)
-      }.groupPanel()
-      VStack(spacing: 0) {
-        row("power", "登录时自动启动", loginHint) {
-          if login.state == .needsApproval || login.message != nil
-            || login.state == .unavailable
-          {
-            Button("系统设置…") { login.openSettings() }
-              .help("打开系统设置里的登录项")
-          } else {
-            toggle("登录时自动启动", Binding(get: { login.state == .enabled }, set: login.setEnabled))
-          }
-        }
-        separator
-        Button {
-          deviceOpen = true
-        } label: {
-          row(
-            "sensor.fill", model.deviceID == nil ? "连接大金 G2" : "设备设置",
-            "大金 G2  ·  " + model.status
-          ) {
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium))
-              .foregroundStyle(Color.quiet).padding(.trailing, 5)
-          }.contentShape(Rectangle())
-        }.buttonStyle(AirButtonStyle(radius: 12))
-      }.groupPanel()
-      Label("关窗后继续记录。休眠或退出期间漏掉的同步，下次运行时补上。", systemImage: "menubar.rectangle")
-        .font(.system(size: 12)).foregroundStyle(Color.quiet)
+          VStack(spacing: 0) {
+            row("sparkles", "界面动效", "数值、页面和曲线量程的过渡") {
+              toggle("界面动效", $preferences.motion).disabled(systemReduce)
+            }
+            separator
+            row("wind", "动态背景", "随实时读数变化的场景动画") {
+              toggle("动态背景", $preferences.artwork).disabled(systemReduce)
+            }
+            if systemReduce {
+              Text("系统已开启「减弱动态效果」，当前显示静态画面。")
+                .font(.system(size: 12)).foregroundStyle(Color.quiet)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 45).padding(
+                  .bottom, 10)
+            }
+            separator
+            row("chart.xyaxis.line", "默认历史时段", "下次启动时使用") {
+              Picker("默认历史时段", selection: $preferences.period) {
+                ForEach(AirPeriod.allCases) { period in
+                  Text(period == .half ? "30 分钟" : period.title).tag(period)
+                }
+              }.labelsHidden().frame(width: 106)
+            }
+          }.groupPanel()
+          VStack(alignment: .leading, spacing: 0) {
+            row(
+              model.archive.needsAttention ? "exclamationmark.icloud" : "icloud.and.arrow.down",
+              model.archive.localOnly ? "云端同步（可选）" : "每天同步一次", syncDetail
+            ) {
+              Button {
+                model.historyService.requestSync(manual: true)
+              } label: {
+                HStack(spacing: 5) {
+                  if model.archive.syncing { ProgressView().controlSize(.small) }
+                  Text(model.archive.syncing ? "同步中" : model.archive.localOnly ? "检查配置" : "立即同步")
+                }.frame(minWidth: 68)
+              }.disabled(model.deviceID == nil || model.archive.syncing)
+                .help("只下载新记录。上报有延迟时，稍后自动补读一次。")
+            }
+            if model.deviceID != nil {
+              separator
+              row(model.health.finding.symbol, "云端健康与提醒", model.health.finding.kind.title) {
+                Button("查看详情") { healthOpen = true }.frame(minWidth: 68)
+              }
+            }
+            if let note = model.archive.coverageNote {
+              Label {
+                VStack(alignment: .leading, spacing: 3) {
+                  Text("截至最后一条云端记录，向前 24 小时").foregroundStyle(Color.quiet)
+                  Text(note).foregroundStyle(Color.ink)
+                }.fixedSize(horizontal: false, vertical: true)
+              } icon: {
+                Image(systemName: "chart.bar.xaxis").foregroundStyle(Color.lake)
+              }
+              .font(.system(size: 11.5))
+              .padding(.horizontal, 21).padding(.bottom, 9)
+            }
+            separator
+            Label(
+              model.archive.maintenanceFailed
+                ? "历史整理失败，已保留原始读数。请检查可用空间。"
+                : "近 24 小时保留直连细节，更早每分钟留一条。",
+              systemImage: model.archive.maintenanceFailed ? "exclamationmark.triangle" : "clock"
+            )
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(model.archive.maintenanceFailed ? Color.airWarning : Color.quiet)
+            .padding(.horizontal, 21).padding(.vertical, 8)
+          }.groupPanel()
+          VStack(spacing: 0) {
+            row("power", "登录时自动启动", loginHint) {
+              if login.state == .needsApproval || login.message != nil
+                || login.state == .unavailable
+              {
+                Button("系统设置…") { login.openSettings() }
+                  .help("打开系统设置里的登录项")
+              } else {
+                toggle("登录时自动启动", Binding(get: { login.state == .enabled }, set: login.setEnabled))
+              }
+            }
+            separator
+            Button {
+              deviceOpen = true
+            } label: {
+              row(
+                "sensor.fill", model.deviceID == nil ? "连接大金 G2" : "设备设置",
+                "大金 G2  ·  " + model.status
+              ) {
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium))
+                  .foregroundStyle(Color.quiet).padding(.trailing, 5)
+              }.contentShape(Rectangle())
+            }.buttonStyle(AirButtonStyle(radius: 12))
+          }.groupPanel()
+          Label("关窗后继续记录。休眠或退出期间漏掉的同步，下次运行时补上。", systemImage: "menubar.rectangle")
+            .font(.system(size: 12)).foregroundStyle(Color.quiet)
+        }.padding(.trailing, 5)
+      }.scrollBounceBehavior(.basedOnSize)
     }
-    .padding(.horizontal, 24).padding(.vertical, 20).frame(width: 484)
+    .padding(.horizontal, 24).padding(.vertical, 20).frame(width: 484, height: 600)
     .background(Color.airBase).foregroundStyle(Color.ink).tint(.lake)
     .onExitCommand { dismiss() }
     .onAppear { login.refresh() }
@@ -128,6 +139,7 @@ struct SettingsView: View {
     { _ in
       login.refresh()
     }
+    .sheet(isPresented: $healthOpen) { CloudHealthView(model: model) }
     .sheet(isPresented: $deviceOpen) {
       ConnectView(model: model)
     }

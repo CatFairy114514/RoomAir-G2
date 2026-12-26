@@ -59,7 +59,7 @@ def verify(data, report):
             and data[288:320].rstrip(b'\0') == b'BRY88AB151K'
             and data[320:352].rstrip(b'\0') == b'PHICOMM-DAIKIN-1:full'
             and hashlib.sha256(data[:-32]).digest() == data[-32:]
-            and b'1.0.0-8778fd-air2.1' in data):
+            and b'1.0.0-8778fd-air2.2' in data):
         raise ValueError('G2 image or size validation failed')
     for fragment in (b'/Users/', b'/home/', b'/private/tmp/', b'/tmp/', b'\\Users\\',
                      str(Path.home()).encode() + b'/', str(BASE).encode() + b'/'):

@@ -5,6 +5,7 @@ public struct DeviceAddress: Equatable, Sendable {
   public let host: String
   public let infoURL: URL
   public let statusURL: URL
+  public let healthURL: URL
 
   public enum InvalidAddress: LocalizedError {
     case privateIPv4Required
@@ -23,13 +24,15 @@ public struct DeviceAddress: Equatable, Sendable {
       octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1]))
         || (octets[0] == 192 && octets[1] == 168),
       let info = URL(string: "http://\(raw)/api/v1/info"),
-      let status = URL(string: "http://\(raw)/api/v1/status")
+      let status = URL(string: "http://\(raw)/api/v1/status"),
+      let health = URL(string: "http://\(raw)/api/v1/roomair?health=1")
     else {
       throw InvalidAddress.privateIPv4Required
     }
     host = raw
     infoURL = info
     statusURL = status
+    healthURL = health
   }
 }
 

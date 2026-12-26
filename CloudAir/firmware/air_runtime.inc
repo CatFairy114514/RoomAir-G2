@@ -28,6 +28,11 @@ static uint32_t lastMinute=0;
 struct Counters {
   uint32_t sent=0, failures=0, sampled=0, acknowledged=0, lowMemory=0;
   uint32_t lowWater=0, attempts=0;
+  uint32_t hold=0,lowTotal=0,lowBlock=0,allocFailed=0;
+  uint32_t before=0,blockBefore=0,after=0,blockAfter=0;
+  uint32_t splitChecks=0,splitSent=0,reused=0,transport=0;
+  uint32_t connectErrors=0,replyErrors=0,lastElapsed=0;
+  uint32_t requests=0,batchRequests=0,batchRows=0,fallbacks=0;
   int status=-1;
 };
 static Counters stats;
@@ -80,32 +85,152 @@ static bool clearForReset(){
   storageError.store(false); replace(Record{}); newNonce();
   return true;
 }
+constexpr uint32_t heapFlags=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+struct Memory {
+  uint32_t freeBytes,block;
+  static Memory read(){
+    return {uint32_t(heap_caps_get_free_size(heapFlags)),
+            uint32_t(heap_caps_get_largest_free_block(heapFlags))};
+  }
+};
 static bool hasRoom(bool first) {
-  constexpr uint32_t flags=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
-  return enough(heap_caps_get_free_size(flags),heap_caps_get_largest_free_block(flags),first);
+  const Memory m=Memory::read();
+  return enough(m.freeBytes,m.block,first);
 }
-static void noteMemory() {
-  portENTER_CRITICAL(&lock); ++stats.lowMemory; portEXIT_CRITICAL(&lock);
-}
-// No locks shared with the sensor driver or web server are held during network I/O.
-// Lease excludes endpoint changes and firmware update transactions. Callers never wait on it.
-static unsigned service(Retry &retry){
-  if(!enabled.load()||paused.load()||otaActive||rebootAt)return 1;
-  Lease lease(Sending);
-  if(!lease || !enabled.load() || paused.load() || otaActive || rebootAt ||
-     WiFi.status()!=WL_CONNECTED || !saneClock(sensorUtc()))return 1;
-  Frame f={};
-  portENTER_CRITICAL(&lock); bool pending=outbox.peek(f); portEXIT_CRITICAL(&lock);
-  if(!pending)return 1;
-  if(!hasRoom(false)){ noteMemory(); return 10; }
-  const int code=post(f,record);
-  const uint32_t watermark=uxTaskGetStackHighWaterMark(nullptr);
+enum class Hold : uint32_t { None, Total, Contiguous, Allocation, Task, Trust };
+static void noteMemory(Memory m,Hold cause) {
   portENTER_CRITICAL(&lock);
-  ++stats.attempts; stats.status=code; stats.lowWater=watermark;
-  if(code==204){++stats.sent; stats.acknowledged=f.utc;}else ++stats.failures;
-  outbox.settle(f.utc,code);
+  ++stats.lowMemory;
+  if(cause==Hold::Total)++stats.lowTotal;
+  if(cause==Hold::Contiguous)++stats.lowBlock;
+  if(cause==Hold::Allocation||cause==Hold::Task||cause==Hold::Trust)++stats.allocFailed;
+  stats.hold=uint32_t(cause);stats.before=m.freeBytes;stats.blockBefore=m.block;
   portEXIT_CRITICAL(&lock);
-  return retry.delaySeconds(code);
+}
+// Use the 8-bit internal heap for both checks. ESP.getFreeHeap() also
+// includes instruction-only memory. Keep the existing 96 KiB total floor.
+// On fragmented heaps, probe both TLS buffers and extra working memory
+// simultaneously, then release the allocations before the handshake.
+// This is only a preflight. All transport errors still retain the frame.
+static Hold admission(Memory m,bool &split) {
+  split=false;
+  if(m.freeBytes<96u*1024)return Hold::Total;
+  if(enough(m.freeBytes,m.block,false))return Hold::None;
+  static_assert(CONFIG_MBEDTLS_SSL_MAX_CONTENT_LEN==16384,"review TLS memory budget");
+  constexpr size_t buffer=CONFIG_MBEDTLS_SSL_MAX_CONTENT_LEN+2048;
+  if(m.block<buffer)return Hold::Contiguous;
+  void *rx=heap_caps_malloc(buffer,heapFlags);
+  void *tx=rx?heap_caps_malloc(buffer,heapFlags):nullptr;
+  void *extra=tx?heap_caps_malloc(8192,heapFlags):nullptr;
+  // 44 KiB reserved above. Leave 50 KiB free, including 2 KiB of
+  // tolerance for allocator overhead and concurrent sampling at the floor.
+  split=extra && heap_caps_get_free_size(heapFlags)>=50u*1024;
+  if(extra)heap_caps_free(extra);
+  if(tx)heap_caps_free(tx);
+  if(rx)heap_caps_free(rx);
+  return split?Hold::None:Hold::Allocation;
+}
+static bool canSend(){
+  return enabled.load()&&!paused.load()&&!otaActive&&!rebootAt&&
+         WiFi.status()==WL_CONNECTED&&saneClock(sensorUtc());
+}
+// The sensor task only shares short queue/counter copies with the uploader.
+// No network, allocation or formatting work runs inside the critical section.
+static unsigned service(Retry &retry){
+  if(!canSend())return 1;
+  Lease lease(Sending);
+  if(!lease||!canSend())return 1;
+  // Only this sender uses these counters. They expire by progress, including
+  // across millis() wrap. The original /sample always handles a lone frame.
+  static unsigned singles=0,serverErrors=0;
+  Frame frames[batchLimit];
+  portENTER_CRITICAL(&lock);
+  unsigned count=outbox.peekBatch(frames,singles?1:batchLimit);
+  portEXIT_CRITICAL(&lock);
+  if(!count)return 1;
+  const bool batch=count>1;
+  Memory m=Memory::read();
+  if(m.freeBytes<96u*1024){noteMemory(m,Hold::Total);return 10;}
+  if(m.block<18u*1024){noteMemory(m,Hold::Contiguous);return 10;}
+  if(!prepareTrust()){noteMemory(m,Hold::Trust);return 10;}
+  m=Memory::read(); // Account for the one-time CA allocation.
+  bool split=false;
+  const Hold cause=admission(m,split);
+  if(cause!=Hold::None){noteMemory(m,cause);return 10;}
+  uint32_t firstAck=0;
+  portENTER_CRITICAL(&lock);
+  stats.hold=0;stats.before=m.freeBytes;stats.blockBefore=m.block;
+  if(split)++stats.splitChecks;
+  portEXIT_CRITICAL(&lock);
+  unsigned wait=1;
+  {
+    Session session;
+    const bool initialized=session.begin(record,batch);
+    for(unsigned i=0;i<4;++i){
+      if(!canSend())break;
+      // A slow first TLS handshake must not consume the entire reuse window.
+      // Limit additional requests to the same 8 s reuse window.
+      const uint32_t started=millis();
+      if(i){
+        const uint32_t elapsed=started-firstAck;
+        if(!session.reusable() || elapsed>=7500u || !session.timeout(8000u-elapsed))break;
+      }
+      const int code=initialized?session.send(frames,count):0;
+      const uint32_t finished=millis();
+      if(!i && code==204)firstAck=finished;
+      const uint32_t watermark=uxTaskGetStackHighWaterMark(nullptr);
+      wait=retry.delaySeconds(code);
+      portENTER_CRITICAL(&lock);
+      ++stats.requests;
+      if(batch)++stats.batchRequests;
+      stats.status=code; stats.lowWater=watermark;
+      stats.lastElapsed=finished-started;
+      if(code==204){
+        // A 204 confirms the exact contents of every submitted minute.
+        // Check each FIFO timestamp even if sampling overtook us in flight.
+        for(unsigned j=0;j<count;++j)outbox.settle(frames[j].utc,204);
+        stats.sent+=count;stats.acknowledged=frames[count-1].utc;
+        if(batch)stats.batchRows+=count;
+        if(split)stats.splitSent+=count;
+        if(i)stats.reused+=count;
+        serverErrors=0;
+        if(singles)--singles;
+        count=outbox.peekBatch(frames,batch?batchLimit:1);
+      }else{
+        ++stats.failures;
+        if(code==0){
+          ++stats.transport;
+          if(session.connectionFailed())++stats.connectErrors;
+          if(session.replyFailed())++stats.replyErrors;
+        }
+        if(!batch){
+          if(outbox.settle(frames[0].utc,code)&&singles)--singles;
+        }else{
+          // Never discard a batch on *any* error. If the route was rolled
+          // back or one row is invalid, isolate via the original endpoint.
+          const bool missing=code==404||code==405;
+          const bool isolate=code==400||code==409||code==413||code==415||code==422;
+          if(missing||isolate||(code>=500&&code<600&&++serverErrors>=3)){
+            singles=missing?capacity:count;
+            ++stats.fallbacks;serverErrors=0;wait=2;
+          }
+        }
+        // Keep the original authorization and rate-limit backoffs. A slow
+        // transport must still get multiple opportunities per sample period.
+        if((code==0||(code>=500&&code<600))&&outbox.size()>1&&wait>15)wait=15;
+        count=0;
+      }
+      // Legacy readers expect confirmed rows plus unsuccessful attempts.
+      stats.attempts=stats.sent+stats.failures;
+      portEXIT_CRITICAL(&lock);
+      if(!count)break;
+    }
+  }
+  const Memory after=Memory::read();
+  portENTER_CRITICAL(&lock);
+  stats.after=after.freeBytes;stats.blockAfter=after.block;
+  portEXIT_CRITICAL(&lock);
+  return wait;
 }
 static void uploader(void*){
   Retry retry;
@@ -148,9 +273,15 @@ static void poll(uint32_t now) {
   }
   portEXIT_CRITICAL(&lock);
   if(!taskCreated && WiFi.status()==WL_CONNECTED){
-    if(!hasRoom(true)){noteMemory();return;}
+    const Memory m=Memory::read();
+    // The task needs a 12 KiB stack. Its first send checks memory again
+    // after both the task and the CA chain have actually been allocated.
+    if(m.freeBytes<112u*1024 || m.block<20u*1024){
+      noteMemory(m,m.freeBytes<112u*1024?Hold::Total:Hold::Contiguous);
+      return;
+    }
     taskCreated=xTaskCreate(uploader,"air-send",12288,nullptr,1,nullptr)==pdPASS;
-    if(!taskCreated)noteMemory();
+    if(!taskCreated)noteMemory(m,Hold::Task);
   }
 }
 static esp_err_t reply(httpd_req_t* req,const char* status,const char* body) {
@@ -158,6 +289,33 @@ static esp_err_t reply(httpd_req_t* req,const char* status,const char* body) {
   httpd_resp_set_hdr(req,"Cache-Control","no-store");
   httpd_resp_set_hdr(req,"X-Content-Type-Options","nosniff");
   return httpd_resp_send(req,body,HTTPD_RESP_USE_STRLEN);
+}
+// This GET can run during a send. Never touch Record, challenge or key data.
+static esp_err_t health(httpd_req_t *req){
+  Counters s;
+  portENTER_CRITICAL(&lock);
+  s=stats;const unsigned count=outbox.size(),lost=outbox.lost(),bad=outbox.rejected();
+  portEXIT_CRITICAL(&lock);
+  const Memory m=Memory::read();
+  char buf[1024];
+  const int n=snprintf(buf,sizeof(buf),
+    "{\"v\":1,\"enabled\":%d,\"safe_boot\":%d,\"storage_error\":%d,\"time_ok\":%d,"
+    "\"queued\":%u,\"lost\":%u,\"rejected\":%u,\"sent\":%u,\"failed\":%u,\"sampled\":%u,"
+    "\"ack\":%u,\"low_memory\":%u,\"stack_left\":%u,\"attempts\":%u,\"http\":%d,\"uptime_ms\":%u,"
+    "\"free\":%u,\"block\":%u,\"hold\":%u,\"low_total\":%u,\"low_block\":%u,\"alloc_failed\":%u,"
+    "\"free_before\":%u,\"block_before\":%u,\"free_after\":%u,\"block_after\":%u,"
+    "\"connect_errors\":%u,\"reply_errors\":%u,\"elapsed_ms\":%u,"
+    "\"requests\":%u,\"batch_requests\":%u,\"batch_rows\":%u,\"fallbacks\":%u,"
+    "\"split_checks\":%u,\"split_sent\":%u,\"reused\":%u,\"transport\":%u,\"sending\":%d}",
+    int(enabled.load()),int(inhibited),int(storageError.load()),int(saneClock(sensorUtc())),
+    count,lost,bad,s.sent,s.failures,s.sampled,s.acknowledged,s.lowMemory,s.lowWater,
+    s.attempts,s.status,uint32_t(millis()),m.freeBytes,m.block,s.hold,s.lowTotal,s.lowBlock,
+    s.allocFailed,s.before,s.blockBefore,s.after,s.blockAfter,s.connectErrors,s.replyErrors,s.lastElapsed,
+    s.requests,s.batchRequests,s.batchRows,s.fallbacks,
+    s.splitChecks,s.splitSent,
+    s.reused,s.transport,int(active.load()==Sending));
+  if(n<=0||size_t(n)>=sizeof(buf))return reply(req,"503 Service Unavailable","{}");
+  return reply(req,"200 OK",buf);
 }
 static esp_err_t state(httpd_req_t* req) {
   Counters s;
@@ -188,6 +346,7 @@ static esp_err_t control(httpd_req_t* req) {
   if(!authorized(req))return ESP_OK;
   if(!ready.load()||otaActive||rebootAt||configRecovery)return reply(req,"503 Service Unavailable","{}");
   if(req->method==HTTP_GET){
+    if(!strcmp(req->uri,"/api/v1/roomair?health=1"))return health(req);
     Lease op(Changing);
     if(!op)return reply(req,"503 Service Unavailable","{}");
     return state(req);
